@@ -44,6 +44,9 @@
     #stop { background: #dc2626; }
     #reset { background: #2563eb; }
     .hint { margin-top: 22px; color: #94a3b8; font-size: 13px; }
+    #pip { width: 100%; margin-top: 12px; min-height: 60px; background: #374151; }
+    #pipStatus { min-height: 20px; margin: 10px 0 0; color: #475569; font-size: 14px; line-height: 1.5; }
+    #pipCanvas, #pipVideo { position: fixed; left: 0; bottom: 0; width: 2px; height: 2px; opacity: .01; pointer-events: none; }
     @media (max-width: 390px) {
       body { padding: 16px; }
       .buttons { gap: 8px; }
@@ -63,8 +66,12 @@
       <button id="stop" type="button">■ 정지</button>
       <button id="reset" type="button">↻ 초기화</button>
     </div>
+    <button id="pip" type="button">⧉ 작은 창 띄우기</button>
+    <p id="pipStatus" role="status"></p>
     <p class="hint">시작을 누르면 시간이 흐르고, 정지를 누르면 멈춥니다.</p>
   </main>
+  <canvas id="pipCanvas" width="480" height="200" aria-hidden="true"></canvas>
+  <video id="pipVideo" muted playsinline autoplay aria-hidden="true"></video>
   <script>
     (() => {
       const timeEl = document.getElementById('time');
@@ -81,7 +88,101 @@
           String(minutes).padStart(2, '0') + ':' +
           String(seconds).padStart(2, '0');
         detailEl.textContent = `(${minutes}분 ${seconds}초)`;
+        paintSmall();
       }
+
+      // ---- 작은 창(PIP) ----
+      const canvas = document.getElementById('pipCanvas');
+      const ctx = canvas.getContext('2d');
+      const video = document.getElementById('pipVideo');
+      const pipButton = document.getElementById('pip');
+      const pipStatus = document.getElementById('pipStatus');
+      let miniWindow = null;
+
+      function paintSmall() {
+        const running = intervalId !== null;
+        ctx.fillStyle = '#111827';
+        ctx.fillRect(0, 0, 480, 200);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = running ? '#ffffff' : '#9ca3af';
+        ctx.font = 'bold 120px -apple-system, sans-serif';
+        ctx.fillText(timeEl.textContent, 240, 92);
+        ctx.font = '28px -apple-system, sans-serif';
+        ctx.fillStyle = running ? '#4ade80' : '#fbbf24';
+        ctx.fillText(running ? '진행 중' : '정지', 240, 174);
+        if (miniWindow) miniWindow.document.getElementById('miniTime').textContent = timeEl.textContent;
+      }
+
+      // 아이폰은 버튼을 누르는 순간 영상이 준비되어 있어야 해서 미리 연결해 둡니다.
+      function prepareVideo() {
+        if (!canvas.captureStream) return;
+        if (!video.srcObject) video.srcObject = canvas.captureStream(10);
+        video.muted = true;
+        const playing = video.play();
+        if (playing) playing.catch(() => {});
+        paintSmall();
+      }
+
+      const inVideoPip = () =>
+        video.webkitPresentationMode === 'picture-in-picture' ||
+        document.pictureInPictureElement === video;
+
+      async function openMiniWindow() {
+        miniWindow = await window.documentPictureInPicture.requestWindow({ width: 240, height: 130 });
+        const doc = miniWindow.document;
+        doc.body.style.cssText = 'margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#111827;color:#fff;font-family:sans-serif';
+        const time = doc.createElement('div');
+        time.id = 'miniTime';
+        time.style.cssText = 'font-size:28vw;font-weight:700;font-variant-numeric:tabular-nums;line-height:1';
+        const row = doc.createElement('div');
+        [['▶', '시작', start], ['■', '정지', stop], ['↻', '초기화', reset]].forEach(([icon, label, action]) => {
+          const b = doc.createElement('button');
+          b.textContent = icon;
+          b.setAttribute('aria-label', label);
+          b.style.cssText = 'margin:0 4px;padding:4px 14px;font-size:16px;cursor:pointer';
+          b.addEventListener('click', action);
+          row.appendChild(b);
+        });
+        doc.body.append(time, row);
+        miniWindow.addEventListener('pagehide', () => { miniWindow = null; });
+        render();
+      }
+
+      function openVideoPip() {
+        const fail = () => {
+          pipStatus.textContent = '작은 창을 열지 못했어요. 시작을 누른 뒤 다시 눌러 보세요.';
+          prepareVideo();
+        };
+        prepareVideo();
+        try {
+          if (video.webkitSupportsPresentationMode && video.webkitSupportsPresentationMode('picture-in-picture')) {
+            video.webkitSetPresentationMode(inVideoPip() ? 'inline' : 'picture-in-picture');
+            // 아이폰은 실패해도 오류를 알려주지 않아서 잠시 뒤 직접 확인합니다.
+            window.setTimeout(() => { if (!inVideoPip() && !pipStatus.textContent) fail(); }, 1500);
+          } else if (video.requestPictureInPicture) {
+            video.requestPictureInPicture().catch(fail);
+          } else {
+            pipStatus.textContent = '이 브라우저는 작은 창을 지원하지 않아요.';
+          }
+        } catch (error) {
+          fail();
+        }
+      }
+
+      pipButton.addEventListener('click', () => {
+        pipStatus.textContent = '';
+        if (window.documentPictureInPicture) {
+          if (miniWindow) miniWindow.close();
+          else openMiniWindow().catch(openVideoPip);
+        } else {
+          openVideoPip();
+        }
+      });
+
+      // 작은 창의 재생/일시정지 버튼을 시작/정지로 사용합니다.
+      video.addEventListener('play', () => { if (inVideoPip()) start(); });
+      video.addEventListener('pause', () => { if (inVideoPip()) stop(); });
 
       function update() {
         if (startedAt !== null) {
@@ -95,6 +196,8 @@
         if (intervalId !== null) return;
         startedAt = Date.now();
         intervalId = window.setInterval(update, 100);
+        if (video.paused) prepareVideo();
+        render();
       }
 
       function stop() {
@@ -118,6 +221,7 @@
       document.getElementById('stop').addEventListener('click', stop);
       document.getElementById('reset').addEventListener('click', reset);
       render();
+      prepareVideo();
     })();
   </script>
 </body>
