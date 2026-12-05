@@ -47,6 +47,7 @@
     #pip { width: 100%; margin-top: 12px; min-height: 60px; background: #374151; }
     #pipStatus { min-height: 20px; margin: 10px 0 0; color: #475569; font-size: 14px; line-height: 1.5; }
     #pipCanvas, #pipVideo { position: fixed; left: 0; bottom: 0; width: 2px; height: 2px; opacity: .01; pointer-events: none; }
+    #pipVideo.preview { position: static; display: block; width: 240px; height: 100px; margin: 12px auto 0; opacity: 1; pointer-events: auto; border-radius: 12px; background: #111827; }
     @media (max-width: 390px) {
       body { padding: 16px; }
       .buttons { gap: 8px; }
@@ -67,11 +68,11 @@
       <button id="reset" type="button">↻ 초기화</button>
     </div>
     <button id="pip" type="button">⧉ 작은 창 띄우기</button>
+    <video id="pipVideo" muted playsinline autoplay></video>
     <p id="pipStatus" role="status"></p>
     <p class="hint">시작을 누르면 시간이 흐르고, 정지를 누르면 멈춥니다.</p>
   </main>
   <canvas id="pipCanvas" width="480" height="200" aria-hidden="true"></canvas>
-  <video id="pipVideo" muted playsinline autoplay aria-hidden="true"></video>
   <script>
     (() => {
       const timeEl = document.getElementById('time');
@@ -149,9 +150,32 @@
         render();
       }
 
+      // 휴대폰에서는 영상 미리보기를 보여 줘서, 영상의 자체 PIP 버튼도 쓸 수 있게 합니다.
+      function showPreview() {
+        video.classList.add('preview');
+        video.controls = true;
+      }
+
+      function diagnose(error) {
+        const standalone = window.navigator.standalone || window.matchMedia('(display-mode: standalone)').matches;
+        const supports = video.webkitSupportsPresentationMode
+          ? video.webkitSupportsPresentationMode('picture-in-picture')
+          : Boolean(document.pictureInPictureEnabled);
+        return [
+          '지원=' + supports,
+          '준비=' + video.readyState,
+          '재생=' + !video.paused,
+          '크기=' + video.videoWidth + 'x' + video.videoHeight,
+          '홈화면앱=' + Boolean(standalone),
+          '오류=' + (error ? error.name : '없음'),
+          navigator.userAgent
+        ].join(' / ');
+      }
+
       function openVideoPip() {
-        const fail = () => {
-          pipStatus.textContent = '작은 창을 열지 못했어요. 시작을 누른 뒤 다시 눌러 보세요.';
+        const fail = (error) => {
+          showPreview();
+          pipStatus.textContent = '작은 창을 열지 못했어요. 위 검은 영상의 PIP 버튼을 눌러 보세요. [진단] ' + diagnose(error);
           prepareVideo();
         };
         prepareVideo();
@@ -166,7 +190,7 @@
             pipStatus.textContent = '이 브라우저는 작은 창을 지원하지 않아요.';
           }
         } catch (error) {
-          fail();
+          fail(error);
         }
       }
 
@@ -220,8 +244,11 @@
       document.getElementById('start').addEventListener('click', start);
       document.getElementById('stop').addEventListener('click', stop);
       document.getElementById('reset').addEventListener('click', reset);
+      if (!window.documentPictureInPicture) showPreview();
       render();
       prepareVideo();
+      // 정지 상태에서도 영상에 화면이 계속 전달되도록 다시 그립니다.
+      window.setInterval(paintSmall, 250);
     })();
   </script>
 </body>
