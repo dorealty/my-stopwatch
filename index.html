@@ -70,6 +70,7 @@
     <button id="pip" type="button">⧉ 작은 창 띄우기</button>
     <video id="pipVideo" muted playsinline autoplay></video>
     <p id="pipStatus" role="status"></p>
+    <p id="installTip" class="hint" hidden>아이폰 홈 화면에 추가할 때 '웹 앱으로 열기'를 꺼야 작은 창을 쓸 수 있어요.</p>
     <p class="hint">시작을 누르면 시간이 흐르고, 정지를 누르면 멈춥니다.</p>
   </main>
   <canvas id="pipCanvas" width="480" height="200" aria-hidden="true"></canvas>
@@ -156,26 +157,14 @@
         video.controls = true;
       }
 
-      function diagnose(error) {
-        const standalone = window.navigator.standalone || window.matchMedia('(display-mode: standalone)').matches;
-        const supports = video.webkitSupportsPresentationMode
-          ? video.webkitSupportsPresentationMode('picture-in-picture')
-          : Boolean(document.pictureInPictureEnabled);
-        return [
-          '지원=' + supports,
-          '준비=' + video.readyState,
-          '재생=' + !video.paused,
-          '크기=' + video.videoWidth + 'x' + video.videoHeight,
-          '홈화면앱=' + Boolean(standalone),
-          '오류=' + (error ? error.name : '없음'),
-          navigator.userAgent
-        ].join(' / ');
-      }
+      const isHomeScreenApp = window.navigator.standalone === true;
+      const isIPhone = /iPhone|iPad|iPod/.test(window.navigator.userAgent);
+      const homeScreenGuide = '홈 화면 웹 앱에서는 작은 창이 안 돼요. Safari에서 열어 주세요.';
 
       function openVideoPip() {
-        const fail = (error) => {
+        const fail = () => {
           showPreview();
-          pipStatus.textContent = '작은 창을 열지 못했어요. 위 검은 영상의 PIP 버튼을 눌러 보세요. [진단] ' + diagnose(error);
+          pipStatus.textContent = '작은 창을 열지 못했어요. 시작을 누른 뒤 다시 눌러 보세요.';
           prepareVideo();
         };
         prepareVideo();
@@ -190,13 +179,15 @@
             pipStatus.textContent = '이 브라우저는 작은 창을 지원하지 않아요.';
           }
         } catch (error) {
-          fail(error);
+          fail();
         }
       }
 
       pipButton.addEventListener('click', () => {
         pipStatus.textContent = '';
-        if (window.documentPictureInPicture) {
+        if (isHomeScreenApp) {
+          pipStatus.textContent = homeScreenGuide;
+        } else if (window.documentPictureInPicture) {
           if (miniWindow) miniWindow.close();
           else openMiniWindow().catch(openVideoPip);
         } else {
@@ -244,7 +235,9 @@
       document.getElementById('start').addEventListener('click', start);
       document.getElementById('stop').addEventListener('click', stop);
       document.getElementById('reset').addEventListener('click', reset);
-      if (!window.documentPictureInPicture) showPreview();
+      if (isIPhone) document.getElementById('installTip').hidden = false;
+      if (isHomeScreenApp) pipStatus.textContent = homeScreenGuide;
+      else if (!window.documentPictureInPicture) showPreview();
       render();
       prepareVideo();
       // 정지 상태에서도 영상에 화면이 계속 전달되도록 다시 그립니다.
